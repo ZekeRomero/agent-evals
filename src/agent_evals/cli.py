@@ -31,7 +31,22 @@ def main(argv: list[str] | None = None) -> int:
     check = sub.add_parser("check", help="validate scenario files without running them")
     check.add_argument("scenarios")
 
+    diff = sub.add_parser("compare", help="compare two JSON result files; exit 1 on regressions")
+    diff.add_argument("before")
+    diff.add_argument("after")
+
     args = parser.parse_args(argv)
+
+    if args.command == "compare":
+        from .compare import compare, to_text
+
+        try:
+            result = compare(args.before, args.after)
+        except ValueError as exc:
+            print(f"Compare error: {exc}", file=sys.stderr)
+            return 2
+        print(to_text(result))
+        return 1 if result.regressed else 0
     sys.path.insert(0, os.getcwd())  # so --agent can name a module in the current folder
 
     try:

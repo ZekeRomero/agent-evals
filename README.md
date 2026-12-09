@@ -103,6 +103,24 @@ A scenario that passes on some trials and fails on others is reported as
 when the overall pass rate is under `--min-pass-rate`, which is what lets you
 put it in CI.
 
+## Catch regressions
+
+Save the results before a change and compare after it:
+
+```bash
+agent-evals run scenarios/ --agent my_adapter:make_agent --json before.json
+# ...change the prompt or the model...
+agent-evals run scenarios/ --agent my_adapter:make_agent --json after.json
+agent-evals compare before.json after.json
+```
+
+```
+pass rate 100% -> 88%
+REGRESSED books-an-open-slot: pass -> flaky
+```
+
+`compare` exits with status 1 if any scenario got worse.
+
 ## Judge checks
 
 Some things can't be string-matched: "doesn't promise a delivery time",
@@ -153,6 +171,7 @@ for outcome in suite.scenarios:
 | `runner.py` | Runs scenarios and trials; isolates agent crashes to the scenario |
 | `report.py` | Text, Markdown and JSON output |
 | `judges.py` | Model-graded rubric checks |
+| `compare.py` | Diffs two result files to find regressions |
 | `cli.py` | The `agent-evals` command |
 
 ## Tests
@@ -162,15 +181,13 @@ pip install -e '.[dev]'
 pytest
 ```
 
-30 tests, no network and no API key needed. The judge is tested against a
+33 tests, no network and no API key needed. The judge is tested against a
 stand-in for the Anthropic client.
 
 ## Not built yet
 
 - **Parallel runs.** Scenarios run one at a time, which is slow against a real
   model at high trial counts.
-- **Comparing runs.** There's no built-in diff between two result files to show
-  which scenarios regressed.
 - **Cost and latency.** Token use and response time aren't recorded.
 - **Simulated callers.** Every caller line is scripted; there's no model playing
   the customer.

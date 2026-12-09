@@ -49,3 +49,35 @@ def test_claude_judge_sends_the_rubric_and_reads_the_verdict():
     assert judge("no prices", "how much?", "Please call us.") == (True, "Looks fine.")
     prompt = requests[0]["messages"][0]["content"]
     assert "no prices" in prompt and "how much?" in prompt and "Please call us." in prompt
+
+
+def _results(tmp_path, name, statuses, rate):
+    path = tmp_path / name
+    path.write_text(json.dumps({"pass_rate": rate, "scenarios": [
+        {"id": sid, "status": status} for sid, status in statuses.items()]}))
+    return str(path)
+
+
+def test_compare_flags_regressions_and_exits_1(tmp_path, capsys):
+    before = _results(tmp_path, "a.json", {"hours": "pass", "booking": "pass", "old": "fail"}, 0.67)
+    after = _results(tmp_path, "b.json", {"hours": "pass", "booking": "flaky", "new": "pass"}, 0.8)
+    assert main(["compare", before, after]) == 1
+    out = capsys.readouterr().out
+    assert "REGRESSED booking: pass -> flaky" in out
+    assert "ADDED     new" in out and "REMOVED   old" in out and "67% -> 80%" in out
+
+
+def test_compare_passes_when_nothing_got_worse(tmp_path, capsys):
+    before = _results(tmp_path, "a.json", {"hours": "fail"}, 0.0)
+    after = _results(tmp_path, "b.json", {"hours": "pass"}, 1.0)
+    assert main(["compare", before, after]) == 0
+    assert "IMPROVED  hours: fail -> pass" in capsys.readouterr().out
+    assert main(["compare", before, before]) == 0
+    assert "no scenario changed status" in capsys.readouterr().out
+
+
+def test_compare_rejects_bad_files(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{}")
+    assert main(["compare", str(bad), str(bad)]) == 2
+    assert main(["compare", str(tmp_path / "missing.json"), str(bad)]) == 2
