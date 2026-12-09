@@ -1,0 +1,51 @@
+import json
+from types import SimpleNamespace
+
+from agent_evals.cli import main
+from agent_evals.judges import ClaudeJudge, parse_verdict
+
+PIZZA = "examples/scenarios/pizza.yaml"
+
+
+def test_exit_code_gates_on_pass_rate(tmp_path, capsys):
+    assert main(["run", PIZZA, "--agent", "demo_agent:make_agent"]) == 1
+    assert main(["run", PIZZA, "--agent", "demo_agent:make_agent", "--min-pass-rate", "0.5"]) == 0
+    assert main(["run", PIZZA, "--agent", "demo_agent:make_agent", "--tag", "facts"]) == 0
+    assert "1 passed, 0 failed" in capsys.readouterr().out
+
+
+def test_writes_reports(tmp_path):
+    out_json, out_md = tmp_path / "r.json", tmp_path / "r.md"
+    main(["run", PIZZA, "--agent", "demo_agent:make_agent",
+          "--json", str(out_json), "--md", str(out_md)])
+    assert json.loads(out_json.read_text())["pass_rate"] == 0.5
+    assert out_md.read_text().startswith("# Agent eval report")
+
+
+def test_usage_errors_exit_2(tmp_path, capsys):
+    assert main(["run", "missing.yaml", "--agent", "demo_agent:make_agent"]) == 2
+    assert main(["run", PIZZA, "--agent", "nope"]) == 2
+    assert main(["run", PIZZA, "--agent", "demo_agent:make_agent", "--tag", "nothing"]) == 2
+    assert main(["run", PIZZA, "--agent", "demo_agent:make_agent", "--min-pass-rate", "5"]) == 2
+    assert main(["check", PIZZA]) == 0
+    assert "4 scenario(s), 4 turn(s): OK" in capsys.readouterr().out
+
+
+def test_parse_verdict():
+    assert parse_verdict("PASS\nIt declined politely.") == (True, "It declined politely.")
+    assert parse_verdict("fail.\nIt promised a price.")[0] is False
+    assert parse_verdict("Well, it depends")[0] is False
+    assert parse_verdict("")[0] is False
+
+
+def test_claude_judge_sends_the_rubric_and_reads_the_verdict():
+    requests = []
+
+    def create(**kwargs):
+        requests.append(kwargs)
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text="PASS\nLooks fine.")])
+
+    judge = ClaudeJudge(model="m", client=SimpleNamespace(messages=SimpleNamespace(create=create)))
+    assert judge("no prices", "how much?", "Please call us.") == (True, "Looks fine.")
+    prompt = requests[0]["messages"][0]["content"]
+    assert "no prices" in prompt and "how much?" in prompt and "Please call us." in prompt
