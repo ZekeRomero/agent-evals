@@ -2,42 +2,131 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
-from .runner import SuiteOutcome
+from .adapter import ToolRecord
+from .runner import ScenarioOutcome, SuiteOutcome, TrialOutcome, TurnOutcome
 
-MARK = {"pass": "PASS ", "fail": "FAIL ", "flaky": "FLAKY"}
+MARK = {"pass": "PASS ", "fail": "FAIL ", "flaky": "FLAKY", "unchecked": "UNCHECKED",
+        "skipped": "SKIPPED"}
+NOT_SCORED = {"unchecked": "no checks ran",
+              "skipped": "only judge checks, and no judge is configured"}
+
+
+def _score(outcome: ScenarioOutcome) -> str:
+    return f"{outcome.passes}/{outcome.scored}"
 
 
 def summary_line(suite: SuiteOutcome) -> str:
-    return (f"{suite.count('pass')} passed, {suite.count('fail')} failed, "
-            f"{suite.count('flaky')} flaky of {len(suite.scenarios)} scenario(s); "
-            f"pass rate {suite.pass_rate:.0%} over {suite.trials} trial(s) each")
+    counts = (f"{suite.count('pass')} passed, {suite.count('fail')} failed, "
+              f"{suite.count('flaky')} flaky of {len(suite.scenarios)} scenario(s); ")
+    if not suite.scored_trials:
+        return counts + "no pass rate: nothing was checked"
+    return counts + f"pass rate {suite.pass_rate:.0%} over {suite.trials} trial(s) each"
+
+
+def not_scored_line(suite: SuiteOutcome) -> str:
+    """Says how many scenarios are left out of the pass rate, or "" if none are."""
+    parts = []
+    if suite.count("unchecked"):
+        parts.append(f"{suite.count('unchecked')} unchecked (no checks ran)")
+    if suite.count("skipped"):
+        parts.append(f"{suite.count('skipped')} skipped (only judge checks)")
+    return ", ".join(parts) + "; not counted in the pass rate" if parts else ""
+
+
+def _duration(seconds: float | None) -> str:
+    if seconds is None:
+        return "n/a"
+    if seconds < 0.001:
+        return "<1 ms"
+    return f"{seconds * 1000:.0f} ms" if seconds < 1 else f"{seconds:.2f} s"
+
+
+def latency_line(suite: SuiteOutcome) -> str:
+    latency = suite.latency()
+    if not latency["turns"]:
+        return ""
+    return (f"turn latency: p50 {_duration(latency['p50'])}, p95 {_duration(latency['p95'])} "
+            f"over {latency['turns']} turn(s)")
 
 
 def to_text(suite: SuiteOutcome) -> str:
     lines = []
     for outcome in suite.scenarios:
-        lines.append(f"{MARK[outcome.status]} {outcome.scenario.id}  "
-                     f"({outcome.passes}/{len(outcome.trials)})")
+        note = NOT_SCORED.get(outcome.status, _score(outcome))
+        lines.append(f"{MARK[outcome.status]} {outcome.scenario.id}  ({note})")
         for number, turn, check in outcome.first_failures():
             lines.append(f"        turn {number}: {check.name}")
             if check.detail:
                 lines.append(f"          {check.detail}")
+        for number, turn, check in outcome.skipped_checks():
+            lines.append(f"        turn {number}: skipped: {check.name}")
     lines.append("")
     lines.append(summary_line(suite))
+    if not_scored_line(suite):
+        lines.append(not_scored_line(suite))
     if suite.skipped_checks:
         lines.append(f"{suite.skipped_checks} judge check(s) skipped: no judge configured")
+    if latency_line(suite):
+        lines.append(latency_line(suite))
     return "\n".join(lines)
 
 
-def to_markdown(suite: SuiteOutcome, title: str = "Agent eval report") -> str:
-    lines = [f"# {title}", "", summary_line(suite) + ".", "",
-             "| Scenario | Result | Passes | Tags |", "| --- | --- | --- | --- |"]
+def _cell(text: str) -> str:
+    """Text made safe for a Markdown table cell."""
+    return " ".join(str(text).replace("\\", "\\\\").replace("|", "\\|").split())
+
+
+def _code(text: str) -> str:
+    """Text as an inline code span, whatever backticks it contains."""
+    text = " ".join(str(text).split())
+    fence = "`" * (max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def _quote(text: str) -> str:
+    """Multi-line text kept inside the list item it belongs to."""
+    return str(text).replace("\n", "\n  ")
+
+
+def _json_text(value: Any) -> str:
+    return json.dumps(_jsonable(value), ensure_ascii=False)
+
+
+def _transcript(outcome: ScenarioOutcome, number: int, trial: TrialOutcome) -> list[str]:
+    lines = ["", f"### {outcome.scenario.id}: trial {number} of {len(outcome.trials)} "
+                 f"({trial.status})"]
+    for turn_number, turn in enumerate(trial.turns, 1):
+        lines += ["", f"{turn_number}. **Caller:** {_quote(turn.user)}", "",
+                  f"   **Agent:** {_quote(turn.reply) if turn.reply else '(no reply)'}", ""]
+        if turn.duration is not None:
+            lines.append(f"   - took {_duration(turn.duration)}")
+        for call in turn.tool_calls:
+            lines.append(f"   - tool {_code(f'{call.name}({_json_text(call.args)})')} returned "
+                         f"{_code(_json_text(call.result))}")
+        if turn.handed_off:
+            lines.append("   - handed off to a person")
+        for check in turn.checks:
+            detail = f" ({_quote(check.detail)})" if check.detail and check.status != "pass" \
+                else ""
+            lines.append(f"   - {check.status.upper()}: {check.name}{detail}")
+    return lines
+
+
+def to_markdown(suite: SuiteOutcome, title: str = "Agent eval report",
+                transcripts: bool = False) -> str:
+    """A Markdown report. With `transcripts`, the first failing conversation of every
+    failing or flaky scenario is written out turn by turn."""
+    lines = [f"# {title}", "", summary_line(suite) + "."]
+    lines += [extra + "." for extra in (not_scored_line(suite), latency_line(suite)) if extra]
+    lines += ["", "| Scenario | Result | Passes | Tags |", "| --- | --- | --- | --- |"]
     for o in suite.scenarios:
-        lines.append(f"| {o.scenario.id} | {o.status} | {o.passes}/{len(o.trials)} | "
-                     f"{', '.join(o.scenario.tags)} |")
-    failing = [o for o in suite.scenarios if o.status != "pass"]
+        lines.append(f"| {_cell(o.scenario.id)} | {o.status} | {_score(o)} | "
+                     f"{_cell(', '.join(o.scenario.tags))} |")
+    failing = [o for o in suite.scenarios if o.status in ("fail", "flaky")]
     if failing:
         lines += ["", "## Failures"]
         for o in failing:
@@ -48,28 +137,79 @@ def to_markdown(suite: SuiteOutcome, title: str = "Agent eval report") -> str:
                 lines += ["", f"- **Turn {number}** (caller: \"{turn.user}\")",
                           f"  - Failed: {check.name}"]
                 if check.detail:
-                    lines.append(f"  - {check.detail}")
+                    lines.append(f"  - {_quote(check.detail)}")
+    if transcripts and failing:
+        lines += ["", "## Transcripts"]
+        for o in failing:
+            found = o.first_failing_trial()
+            if found:
+                lines += _transcript(o, *found)
     return "\n".join(lines) + "\n"
 
 
-def to_dict(suite: SuiteOutcome) -> dict[str, Any]:
+def _jsonable(value: Any) -> Any:
+    """`value` with anything JSON can't hold replaced by its repr."""
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    if isinstance(value, dict):
+        return {k if isinstance(k, str) else repr(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    return repr(value)
+
+
+def _tool_dict(call: ToolRecord) -> dict[str, Any]:
+    return {"name": call.name, "args": _jsonable(call.args), "result": _jsonable(call.result)}
+
+
+def _turn_dict(turn: TurnOutcome) -> dict[str, Any]:
     return {
+        "user": turn.user,
+        "reply": turn.reply,
+        "handed_off": turn.handed_off,
+        "duration_s": None if turn.duration is None else round(turn.duration, 6),
+        "tool_calls": [_tool_dict(c) for c in turn.tool_calls],
+        "checks": [{"name": c.name, "status": c.status, "detail": c.detail}
+                   for c in turn.checks],
+    }
+
+
+def _seconds(value: float | None) -> float | None:
+    return None if value is None else round(value, 6)
+
+
+def to_dict(suite: SuiteOutcome) -> dict[str, Any]:
+    latency = suite.latency()
+    return {
+        "format": 2,
         "pass_rate": round(suite.pass_rate, 4),
         "trials": suite.trials,
+        "scored_trials": suite.scored_trials,
         "passed": suite.count("pass"),
         "failed": suite.count("fail"),
         "flaky": suite.count("flaky"),
+        "unchecked": suite.count("unchecked"),
+        "skipped": suite.count("skipped"),
         "skipped_checks": suite.skipped_checks,
+        "latency": {"turns": latency["turns"], "p50_s": _seconds(latency["p50"]),
+                    "p95_s": _seconds(latency["p95"])},
         "scenarios": [
             {
                 "id": o.scenario.id,
                 "status": o.status,
                 "passes": o.passes,
+                "scored": o.scored,
                 "tags": list(o.scenario.tags),
+                # the failed checks of the first failing trial, as in format 1
                 "failures": [
                     {"turn": n, "user": t.user, "reply": t.reply, "check": c.name,
                      "detail": c.detail}
                     for n, t, c in o.first_failures()
+                ],
+                "trials": [
+                    {"status": trial.status, "duration_s": round(trial.duration, 6),
+                     "turns": [_turn_dict(turn) for turn in trial.turns]}
+                    for trial in o.trials
                 ],
             }
             for o in suite.scenarios
