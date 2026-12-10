@@ -61,6 +61,12 @@ def _build_parser() -> argparse.ArgumentParser:
     diff.add_argument("after")
     diff.add_argument("--allow-removed", action="store_true",
                       help="do not exit 1 just because a scenario is missing from the second file")
+    diff.add_argument("--min-drop", type=float, default=None, metavar="RATE",
+                      help="treat a change in a scenario's pass rate smaller than this "
+                           "(0 to 1, e.g. 0.3) as noise, not a regression")
+    diff.add_argument("--significance", type=float, default=None, metavar="ALPHA",
+                      help="count a change only if Fisher's exact test on the pass counts "
+                           "gives p below ALPHA (e.g. 0.05)")
     return parser
 
 
@@ -91,8 +97,13 @@ def _write(path: str, option: str, content: str) -> None:
 def _compare(args: argparse.Namespace) -> int:
     from .compare import compare, to_text
 
+    if args.min_drop is not None and not 0 <= args.min_drop <= 1:
+        raise _Usage("--min-drop must be between 0 and 1")
+    if args.significance is not None and not 0 < args.significance < 1:
+        raise _Usage("--significance must be more than 0 and less than 1")
     try:
-        result = compare(args.before, args.after, allow_removed=args.allow_removed)
+        result = compare(args.before, args.after, allow_removed=args.allow_removed,
+                         min_drop=args.min_drop, significance=args.significance)
     except ValueError as exc:
         return _error("Compare error", exc)
     print(to_text(result))

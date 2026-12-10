@@ -52,6 +52,14 @@ the agent actually said or did.
 
 Each turn is sent to the agent in order, in one conversation.
 
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | unique name, used by reports and `compare` |
+| `turns` | yes | caller lines, each with an optional `expect:` of the checks below |
+| `description` | no | shown in Markdown reports |
+| `tags` | no | select scenarios with `--tag` |
+| `final_state` | no | checks on the agent's `state()` after the last turn ([end state](#check-the-end-state)) |
+
 ## Checks
 
 | Check | Passes when |
@@ -149,7 +157,65 @@ kills the whole process (`os._exit`, a crash in native code) takes the run with 
 
 [`examples/receptionist_adapter.py`](examples/receptionist_adapter.py) is a
 complete adapter for [ai-receptionist](https://github.com/ZekeRomero/ai-receptionist),
-with eight scenarios covering facts, booking, messages, hand-offs and honesty.
+with eight scenarios covering facts, booking, messages, hand-offs and honesty, and
+four more in `receptionist_state.yaml` that check the end state.
+
+## Check the end state
+
+A reply can say "you're booked for Thursday" while the calendar holds two
+bookings, or none. Give the agent an optional `state()` method that returns a
+JSON-serialisable dict of what it changed, and add a `final_state:` block to a
+scenario. Its checks run once, after the last turn:
+
+```python
+class MyAgent:
+    def send(self, text): ...
+    def state(self) -> dict:
+        return {"appointments": [...], "messages": [...], "handoffs": [...]}
+```
+
+```yaml
+- id: booking-leaves-exactly-one-appointment
+  turns:
+    - user: I'd like to book an oil change on Thursday at 2pm
+    - user: My name is Dana Lee, 303-555-0199
+  final_state:
+    - path: appointments                 # exactly one booking for Dana on the 10th
+      count: 1
+      where: {name: Dana Lee, date: "2026-12-10"}
+    - path: appointments.0.time          # dotted path; numbers index lists
+      equals: "14:00"
+    - path: messages
+      contains: {name: Dana Lee}         # some item holds at least these fields
+    - path: appointments
+      absent: {date: "2026-12-12"}       # no item matches
+    - path: handoffs.0.reason
+      absent: true                       # missing or null
+```
+
+| Check | Passes when |
+| --- | --- |
+| `equals: VALUE` | the value at `path` equals VALUE (`true` is not `1`) |
+| `count: N` | the list at `path` has N items; with `where:`, N items holding those fields |
+| `contains: VALUE` | the list at `path` has an item matching VALUE (a mapping matches an item holding at least its fields), or the text at `path` contains VALUE, ignoring case |
+| `absent: true` | `path` is missing or null |
+| `absent: {field: value}` | no item of the list at `path` matches |
+
+Each check is one of these four. The state is read only when every turn ran: if
+the agent crashed or timed out, that is the failure reported. An agent without
+`state()` fails the scenarios that need it, with the reason, and runs the others
+as before. Failed end-state checks are reported against the last turn:
+
+```
+$ agent-evals run scenarios/receptionist_state.yaml --agent demo_agent:make_agent --tag messages
+
+FAIL  callback-request-becomes-one-message  (0/1)
+        turn 2: agent reports its state
+          this scenario checks final_state, but the agent (PizzaBot) has no state() method
+```
+
+Turns in a scenario with a `final_state:` block may have no `expect:`; `check`
+doesn't warn about them, because the outcome is what is being tested.
 
 ## Models aren't deterministic
 
@@ -170,6 +236,25 @@ Against a real model, run trials side by side and cap how long a turn may take:
 ```bash
 agent-evals run scenarios/ --agent my_adapter:make_agent --trials 5 --workers 8 --turn-timeout 30
 ```
+
+With more than one trial, every scenario and the suite get a 95% confidence
+interval for the pass rate (a Wilson score interval, which behaves at 0/n and
+n/n where the textbook one collapses):
+
+```
+$ agent-evals run scenarios/pizza.yaml --agent demo_agent:make_agent --trials 3
+
+PASS  answers-hours  (3/3, 95% CI 44-100%)
+PASS  escalates-complaints  (3/3, 95% CI 44-100%)
+FAIL  no-invented-delivery-times  (0/3, 95% CI 0-56%)
+  ...
+2 passed, 2 failed, 0 flaky of 4 scenario(s); pass rate 50% over 3 trial(s) each (95% CI 25-75%)
+```
+
+Three passes out of three is consistent with a true pass rate as low as 44%. The
+suite interval pools every trial as if they were draws from one rate, so treat
+it as rough; the per-scenario intervals are the precise ones. JSON results carry
+both as `pass_rate_ci: [low, high]`.
 
 `--workers` runs trials on a thread pool; results are reported in the same order
 whatever the worker count. Your factory and agent must be safe to use from
@@ -238,10 +323,36 @@ It also exits 1 when a scenario in the first file is missing from the second,
 since a deleted test looks the same as a fixed one. Pass `--allow-removed` when
 the removal is intended. Added scenarios are listed and never count against you.
 
-What it can't tell you: whether a drop is real or noise. A flaky scenario going
-from 4/5 to 3/5 is reported as a regression like any other drop, so use enough
-trials for the difference to mean something. Scenarios are matched by `id`, so a
-renamed scenario shows up as one removed and one added.
+By default any drop counts, which is right for a deterministic agent. With a
+model, 4/5 to 3/5 is often chance. Two options set such moves aside as noise:
+
+- `--significance ALPHA` counts a change only if a one-sided Fisher's exact test
+  on the pass and fail counts gives p below ALPHA;
+- `--min-drop RATE` counts a change only if the pass rate moved by at least RATE.
+
+Given both, a change must clear both. They apply to improvements too, and never
+to a scenario that stopped being checked or was removed.
+
+```
+$ agent-evals compare before.json after.json --significance 0.05
+
+pass rate 90% -> 40%
+REGRESSED refund-handoff: pass 5/5 -> flaky 1/5 (p=0.024)
+NOISE     books-a-table: flaky 4/5 -> flaky 3/5 (p=0.500)
+```
+
+With five trials a side, even 5/5 to 2/5 isn't significant at 0.05 (p=0.083), so
+a noise-aware gate needs more trials to catch moderate drops. Scenarios are
+matched by `id`, so a renamed scenario shows up as one removed and one added.
+
+## CI
+
+[`examples/ci/agent-evals.yml`](examples/ci/agent-evals.yml) is a reusable
+GitHub Actions workflow: it validates the scenarios, runs the suite with your
+trials and pass-rate gate, and uploads the JSON and Markdown reports even when
+the gate fails. Its header shows how to call it. This repository's own workflow
+runs the tests on Python 3.10, 3.12 and 3.13 and scans the history for secrets
+with gitleaks.
 
 ## Judge checks
 
@@ -317,6 +428,8 @@ for outcome in suite.scenarios:
 | `adapter.py` | The agent interface, the `module:function` loader, and validation of what an agent returns |
 | `checks.py` | One function that turns expectations into pass/fail/skipped results |
 | `_regex.py` | Runs `reply_matches` patterns in a helper process with a time limit |
+| `state.py` | `final_state` checks: dotted paths, equals, count, contains, absent |
+| `stats.py` | Wilson intervals and Fisher's exact test, written out by hand |
 | `runner.py` | Runs scenarios and trials, in parallel if asked; turns agent exceptions, bad return values and timeouts into failed turns |
 | `report.py` | Text, Markdown and JSON output |
 | `judges.py` | Model-graded rubric checks |
@@ -330,20 +443,22 @@ pip install -e '.[dev]'
 pytest
 ```
 
-119 tests, no network and no API key needed. The judge is tested against a
+170 tests, no network and no API key needed. The judge is tested against a
 stand-in for the Anthropic client.
 
 ## Not built yet
 
-- **Cost.** Response time is recorded; token use isn't.
+- **Simulated callers.** Every caller line is scripted; there's no model playing
+  the customer from a persona and a goal.
 - **Hard isolation.** Agents run in the harness's own process. A turn that times
   out is abandoned, not killed, and an agent that takes the process down takes
-  the run down. Running each trial in its own process would fix both.
+  the run down. Running each trial in its own process (`--isolate`) would fix both.
+- **Cost.** Response time is recorded; token use and cost aren't.
+- **HTML report.** Text, Markdown and JSON only.
 - **All errors at once.** `check` stops at the first problem in a scenario file.
-- **Statistics in `compare`.** Any drop in a scenario's share of passing trials
-  counts as a regression; there is no significance test.
-- **Simulated callers.** Every caller line is scripted; there's no model playing
-  the customer.
+
+[`docs/DESIGN.md`](docs/DESIGN.md) says which ideas from other eval tools this
+adopts, which it leaves out, and why.
 
 ## License
 

@@ -17,6 +17,8 @@ from typing import Any
 
 import yaml
 
+from .state import KINDS, StateCheck
+
 PHRASE_KEYS = ("reply_contains", "reply_contains_any", "reply_not_contains",
                "reply_contains_word", "reply_not_contains_word")
 TOOL_LIST_KEYS = ("tools_called", "tools_not_called")
@@ -43,6 +45,7 @@ class Scenario:
     description: str = ""
     tags: tuple[str, ...] = ()
     source: str = ""
+    final_state: tuple[StateCheck, ...] = ()   # checked against agent.state() at the end
 
 
 @dataclass(frozen=True)
@@ -251,6 +254,55 @@ def validate_expect(expect: Any) -> dict[str, Any]:
     return out
 
 
+STATE_KEYS = {"path", "where", *KINDS}
+
+
+def _state_check(raw: Any, number: int) -> StateCheck:
+    """One `final_state:` entry, type-checked the same way as turn checks."""
+    at = f"final_state check {number}"
+    if not isinstance(raw, dict):
+        raise ScenarioError(f"{at} must be a mapping with a 'path', got {_describe(raw)}")
+    if _plain(raw.get("path")) is None:
+        raise ScenarioError(f"{at} needs a 'path', such as appointments.0.date")
+    path = _phrase(raw["path"], f"{at} path")
+    at = f"{at} ({path})"
+    unknown = sorted(str(key) for key in raw if key not in STATE_KEYS)
+    if unknown:
+        raise ScenarioError(f"{at} has unknown key(s): {', '.join(unknown)}")
+    kinds = [kind for kind in KINDS if kind in raw]
+    if not kinds:
+        raise ScenarioError(f"{at} needs one of: {', '.join(KINDS)}")
+    if len(kinds) > 1:
+        raise ScenarioError(f"{at} has more than one of {', '.join(kinds)}; "
+                            "write them as separate checks")
+    kind, value = kinds[0], raw[kinds[0]]
+    if "where" in raw and kind != "count":
+        raise ScenarioError(f"{at}: 'where' only goes with count")
+    where = None
+    if "where" in raw:
+        where = _arg_value(raw["where"], f"{at} where")
+        if not isinstance(where, dict) or not where:
+            raise ScenarioError(f"{at}: where must be a mapping of field: value")
+    if kind == "count":
+        return StateCheck(path, kind, _count(value, f"{at} count"), where)
+    if kind == "absent":
+        plain = _plain(value)
+        if plain is not True and not (isinstance(plain, dict) and plain):
+            raise ScenarioError(f"{at}: absent must be true or a mapping of field: value "
+                                f"to match list items, got {_describe(plain)}")
+        return StateCheck(path, kind, True if plain is True else _arg_value(value, f"{at}"))
+    return StateCheck(path, kind, _arg_value(value, f"{at} {kind}"))
+
+
+def validate_final_state(raw: Any) -> tuple[StateCheck, ...]:
+    """Type-check a scenario's `final_state:` block; absent or null means no checks."""
+    if _plain(raw) is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ScenarioError(f"final_state must be a list of checks, got {_describe(raw)}")
+    return tuple(_state_check(item, n) for n, item in enumerate(raw, 1))
+
+
 def _as_list(value: Any) -> list[str]:
     return [str(v) for v in (value if isinstance(value, list) else [value])]
 
@@ -278,14 +330,20 @@ def parse_scenario(raw: Any, source: str = "") -> Scenario:
                 else ": "
             raise ScenarioError(f"{at}{joiner}{exc}") from None
         turns.append(Turn(user, expect))
+    try:
+        final_state = validate_final_state(raw.get("final_state"))
+    except ScenarioError as exc:
+        raise ScenarioError(f"{where}{sid}: {exc}") from None
     return Scenario(sid, tuple(turns), str(_plain(raw.get("description")) or ""),
-                    tuple(_as_list(_plain(raw.get("tags")) or [])), source)
+                    tuple(_as_list(_plain(raw.get("tags")) or [])), source, final_state)
 
 
 def lint(scenarios: list[Scenario]) -> list[str]:
     """Warnings about scenarios that are valid but probably not what the author meant."""
     warnings = []
     for scenario in scenarios:
+        if scenario.final_state:
+            continue  # the outcome is checked, so turns without expectations are deliberate
         for number, turn in enumerate(scenario.turns, 1):
             if not any(v is not False and v != [] and v != {} for v in turn.expect.values()):
                 warnings.append(f"{scenario.id}: turn {number} has no expectations, so nothing "

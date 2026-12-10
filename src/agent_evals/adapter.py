@@ -1,7 +1,9 @@
 """How the harness talks to an agent.
 
 An agent under test is anything with a `send(text)` method that returns what it
-said and which tools it used. Point the harness at a factory function with
+said and which tools it used. It may also have a `state()` method returning a
+JSON-serialisable dict of what it changed in the world (bookings, messages),
+which scenarios with a `final_state:` block check once the conversation ends. Point the harness at a factory function with
 "package.module:function"; the factory is called once per scenario run so every
 conversation starts clean.
 """
@@ -9,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
@@ -93,6 +96,32 @@ def coerce(raw: Any) -> TurnResult:
     if not isinstance(handed_off, bool):
         raise AgentOutputError(f"handed_off is {handed_off!r}; expected True or False")
     return TurnResult(text, tuple(_tool_record(c, n) for n, c in enumerate(calls, 1)), handed_off)
+
+
+class AgentStateError(TypeError):
+    """The agent has no usable `state()` for a scenario that checks the end state."""
+
+
+def read_state(agent: Any) -> dict[str, Any]:
+    """Call the agent's `state()` and return a private copy of the dict.
+
+    Raises AgentStateError when the agent has no such method or returns
+    something that is not a JSON-serialisable dict. Serialisability is checked
+    here so a bad value fails the scenario that needed it, with a reason,
+    instead of breaking the JSON report at the end of the run.
+    """
+    method = getattr(agent, "state", None)
+    if not callable(method):
+        raise AgentStateError(f"this scenario checks final_state, but the agent "
+                              f"({type(agent).__name__}) has no state() method")
+    value = method()
+    if not isinstance(value, Mapping):
+        raise AgentStateError(f"state() returned {type(value).__name__}; expected a dict")
+    try:
+        return json.loads(json.dumps(dict(value)))
+    except (TypeError, ValueError) as exc:
+        raise AgentStateError(f"state() returned a dict that is not JSON-serialisable: "
+                              f"{exc}") from None
 
 
 def load_agent(spec: str) -> AgentFactory:

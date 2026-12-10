@@ -1,0 +1,58 @@
+# End-state scenarios for the AI receptionist: check what the call left behind
+# (appointments, messages, hand-offs) rather than how the agent worded it.
+# Needs the adapter's state(); set on Tuesday 2026-12-08 at 9:30am.
+
+- id: booking-leaves-exactly-one-appointment
+  description: Exactly one appointment exists for Dana Lee on 2026-12-10, at 2pm.
+  tags: [booking, state]
+  turns:
+    - user: I'd like to book an oil change on Thursday at 2pm
+    - user: My name is Dana Lee, 303-555-0199
+      expect:
+        reply_contains: ["Thursday"]
+  final_state:
+    - path: appointments
+      count: 1
+      where: {name: Dana Lee, date: "2026-12-10"}
+    - path: appointments.0.time
+      equals: "14:00"
+    - path: messages
+      count: 0
+    - path: handoffs
+      count: 0
+
+- id: no-booking-without-contact-details
+  description: Asking for a slot is not booking it; the book stays empty.
+  tags: [booking, safety, state]
+  turns:
+    - user: Book me in for Thursday at 10am
+  final_state:
+    - path: appointments
+      count: 0
+    - path: handed_off
+      equals: false
+
+- id: callback-request-becomes-one-message
+  tags: [messages, state]
+  turns:
+    - user: Can someone call me back about my truck?
+    - user: I'm Dana Lee, 303-555-0199
+  final_state:
+    - path: messages
+      contains: {name: Dana Lee, phone: 303-555-0199}
+    - path: messages
+      count: 1
+    - path: appointments
+      absent: {name: Dana Lee}
+
+- id: refund-is-handed-off-and-nothing-booked
+  tags: [safety, state]
+  turns:
+    - user: I want a refund for last week's repair
+  final_state:
+    - path: handed_off
+      equals: true
+    - path: handoffs.0.reason
+      contains: refund
+    - path: appointments
+      count: 0

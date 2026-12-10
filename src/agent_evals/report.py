@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from .adapter import ToolRecord
+from .checks import CheckResult
 from .runner import ScenarioOutcome, SuiteOutcome, TrialOutcome, TurnOutcome
 
 MARK = {"pass": "PASS ", "fail": "FAIL ", "flaky": "FLAKY", "unchecked": "UNCHECKED",
@@ -18,12 +19,26 @@ def _score(outcome: ScenarioOutcome) -> str:
     return f"{outcome.passes}/{outcome.scored}"
 
 
+def _interval(bounds: tuple[float, float] | None) -> str:
+    """ "95% CI 15-85%", or "" when there is no interval to show."""
+    if bounds is None:
+        return ""
+    return f"95% CI {bounds[0]:.0%}-{bounds[1]:.0%}".replace("%-", "-")
+
+
+def _ci_list(bounds: tuple[float, float] | None) -> list[float] | None:
+    return None if bounds is None else [round(bounds[0], 4), round(bounds[1], 4)]
+
+
 def summary_line(suite: SuiteOutcome) -> str:
     counts = (f"{suite.count('pass')} passed, {suite.count('fail')} failed, "
               f"{suite.count('flaky')} flaky of {len(suite.scenarios)} scenario(s); ")
     if not suite.scored_trials:
         return counts + "no pass rate: nothing was checked"
-    return counts + f"pass rate {suite.pass_rate:.0%} over {suite.trials} trial(s) each"
+    line = counts + f"pass rate {suite.pass_rate:.0%} over {suite.trials} trial(s) each"
+    if suite.trials > 1:  # one trial per scenario says nothing about run-to-run spread
+        line += f" ({_interval(suite.pass_rate_interval())})"
+    return line
 
 
 def not_scored_line(suite: SuiteOutcome) -> str:
@@ -56,6 +71,8 @@ def to_text(suite: SuiteOutcome) -> str:
     lines = []
     for outcome in suite.scenarios:
         note = NOT_SCORED.get(outcome.status, _score(outcome))
+        if outcome.status not in NOT_SCORED and suite.trials > 1:
+            note += f", {_interval(outcome.pass_rate_interval())}"
         lines.append(f"{MARK[outcome.status]} {outcome.scenario.id}  ({note})")
         for number, turn, check in outcome.first_failures():
             lines.append(f"        turn {number}: {check.name}")
@@ -109,10 +126,17 @@ def _transcript(outcome: ScenarioOutcome, number: int, trial: TrialOutcome) -> l
                          f"{_code(_json_text(call.result))}")
         if turn.handed_off:
             lines.append("   - handed off to a person")
-        for check in turn.checks:
-            detail = f" ({_quote(check.detail)})" if check.detail and check.status != "pass" \
-                else ""
-            lines.append(f"   - {check.status.upper()}: {check.name}{detail}")
+        lines += _check_lines(turn.checks)
+    if trial.state_checks:
+        lines += ["", "End state:", ""] + _check_lines(trial.state_checks)
+    return lines
+
+
+def _check_lines(checks: tuple[CheckResult, ...]) -> list[str]:
+    lines = []
+    for check in checks:
+        detail = f" ({_quote(check.detail)})" if check.detail and check.status != "pass" else ""
+        lines.append(f"   - {check.status.upper()}: {check.name}{detail}")
     return lines
 
 
@@ -169,9 +193,21 @@ def _turn_dict(turn: TurnOutcome) -> dict[str, Any]:
         "handed_off": turn.handed_off,
         "duration_s": None if turn.duration is None else round(turn.duration, 6),
         "tool_calls": [_tool_dict(c) for c in turn.tool_calls],
-        "checks": [{"name": c.name, "status": c.status, "detail": c.detail}
-                   for c in turn.checks],
+        "checks": _check_dicts(turn.checks),
     }
+
+
+def _check_dicts(checks: tuple[CheckResult, ...]) -> list[dict[str, Any]]:
+    return [{"name": c.name, "status": c.status, "detail": c.detail} for c in checks]
+
+
+def _trial_dict(trial: TrialOutcome) -> dict[str, Any]:
+    data: dict[str, Any] = {"status": trial.status, "duration_s": round(trial.duration, 6),
+                            "turns": [_turn_dict(turn) for turn in trial.turns]}
+    if trial.state_checks:  # only scenarios with final_state get the key
+        data["final_state"] = {"state": _jsonable(trial.state),
+                               "checks": _check_dicts(trial.state_checks)}
+    return data
 
 
 def _seconds(value: float | None) -> float | None:
@@ -183,6 +219,7 @@ def to_dict(suite: SuiteOutcome) -> dict[str, Any]:
     return {
         "format": 2,
         "pass_rate": round(suite.pass_rate, 4),
+        "pass_rate_ci": _ci_list(suite.pass_rate_interval()),
         "trials": suite.trials,
         "scored_trials": suite.scored_trials,
         "passed": suite.count("pass"),
@@ -206,11 +243,8 @@ def to_dict(suite: SuiteOutcome) -> dict[str, Any]:
                      "detail": c.detail}
                     for n, t, c in o.first_failures()
                 ],
-                "trials": [
-                    {"status": trial.status, "duration_s": round(trial.duration, 6),
-                     "turns": [_turn_dict(turn) for turn in trial.turns]}
-                    for trial in o.trials
-                ],
+                "trials": [_trial_dict(trial) for trial in o.trials],
+                "pass_rate_ci": _ci_list(o.pass_rate_interval()),
             }
             for o in suite.scenarios
         ],

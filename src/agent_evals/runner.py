@@ -8,9 +8,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from .adapter import AgentFactory, AgentOutputError, ToolRecord, TurnResult, coerce
+from .adapter import (AgentFactory, AgentOutputError, AgentStateError, ToolRecord, TurnResult,
+                      coerce, read_state)
 from .checks import DEFAULT_REGEX_TIMEOUT, CheckResult, Judge, evaluate
 from .scenario import Scenario
+from .state import evaluate_state
+from .stats import wilson_interval
 
 SCORED = ("pass", "fail")   # trial statuses that count towards the pass rate
 
@@ -33,12 +36,19 @@ class TurnOutcome:
 @dataclass(frozen=True)
 class TrialOutcome:
     turns: tuple[TurnOutcome, ...]
+    state_checks: tuple[CheckResult, ...] = ()   # from the scenario's final_state block
+    state: dict[str, Any] | None = None          # what agent.state() returned, if it was read
+
+    @property
+    def checks(self) -> list[CheckResult]:
+        """Every check of the trial: each turn's, then the end-state checks."""
+        return [c for turn in self.turns for c in turn.checks] + list(self.state_checks)
 
     @property
     def status(self) -> str:
         """"fail" if any check failed, "pass" if at least one check ran and none failed,
         "skipped" if every check was skipped, "unchecked" if there were no checks at all."""
-        checks = [c for turn in self.turns for c in turn.checks]
+        checks = self.checks
         if any(not c.passed for c in checks):
             return "fail"
         if any(not c.skipped for c in checks):
@@ -72,6 +82,10 @@ class ScenarioOutcome:
     def pass_rate(self) -> float:
         return self.passes / self.scored if self.scored else 0.0
 
+    def pass_rate_interval(self) -> tuple[float, float] | None:
+        """95% Wilson interval for the pass rate; None when no trial was scored."""
+        return wilson_interval(self.passes, self.scored) if self.scored else None
+
     @property
     def status(self) -> str:
         """pass, fail or flaky when checks ran; otherwise skipped or unchecked."""
@@ -93,8 +107,12 @@ class ScenarioOutcome:
         found = self.first_failing_trial()
         if found is None:
             return []
-        return [(n, turn, check) for n, turn in enumerate(found[1].turns, 1)
-                for check in turn.checks if not check.passed]
+        trial = found[1]
+        failures = [(n, turn, check) for n, turn in enumerate(trial.turns, 1)
+                    for check in turn.checks if not check.passed]
+        # End-state checks are read after the last turn, so that is the turn they report on.
+        return failures + [(len(trial.turns), trial.turns[-1], check)
+                           for check in trial.state_checks if not check.passed]
 
     def skipped_checks(self) -> list[tuple[int, TurnOutcome, CheckResult]]:
         """The checks skipped in the first trial, with turn numbers."""
@@ -119,6 +137,16 @@ class SuiteOutcome:
         """Passing trials over trials in which something was checked; 0.0 if none were."""
         total = self.scored_trials
         return sum(s.passes for s in self.scenarios) / total if total else 0.0
+
+    def pass_rate_interval(self) -> tuple[float, float] | None:
+        """95% Wilson interval over all scored trials, pooled.
+
+        Pooling treats every trial as one draw from the same pass rate, which
+        scenarios of differing difficulty are not; read it as a rough range for
+        the suite, and the per-scenario intervals as the precise ones.
+        """
+        total = self.scored_trials
+        return wilson_interval(sum(s.passes for s in self.scenarios), total) if total else None
 
     def count(self, status: str) -> int:
         return sum(s.status == status for s in self.scenarios)
@@ -172,6 +200,25 @@ def _reason(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
+def _final_state(scenario: Scenario, agent: Any, timeout: float | None
+                 ) -> tuple[tuple[CheckResult, ...], dict[str, Any] | None]:
+    """Read the agent's end state and run the scenario's final_state checks on it.
+
+    Any problem reading the state becomes one failed check with the reason, so an
+    agent that lacks `state()` fails only the scenarios that need it.
+    """
+    try:
+        state = _call(lambda: read_state(agent), timeout)
+    except TurnTimeout:
+        return (CheckResult("agent reports its state", False,
+                            f"state() timed out after {timeout:g}s (--turn-timeout)"),), None
+    except AgentStateError as exc:
+        return (CheckResult("agent reports its state", False, str(exc)),), None
+    except (Exception, SystemExit) as exc:
+        return (CheckResult("agent reports its state", False, _reason(exc)),), None
+    return tuple(evaluate_state(scenario.final_state, state)), state
+
+
 def run_trial(scenario: Scenario, factory: AgentFactory, judge: Judge | None = None, *,
               turn_timeout: float | None = None,
               regex_timeout: float = DEFAULT_REGEX_TIMEOUT) -> TrialOutcome:
@@ -213,6 +260,9 @@ def run_trial(scenario: Scenario, factory: AgentFactory, judge: Judge | None = N
                                  tuple(c.name for c in result.tool_calls), tuple(checks),
                                  result.tool_calls, result.handed_off, duration))
         history.append((turn.user, result.text))
+    else:  # every turn ran; only such a conversation has an end state worth checking
+        if scenario.final_state:
+            return TrialOutcome(tuple(turns), *_final_state(scenario, agent, turn_timeout))
     return TrialOutcome(tuple(turns))
 
 
@@ -249,6 +299,5 @@ def run_suite(scenarios: list[Scenario], factory: AgentFactory, trials: int = 1,
         ScenarioOutcome(s, tuple(results[i * trials:(i + 1) * trials]))
         for i, s in enumerate(scenarios)
     )
-    skipped = sum(c.skipped for o in outcomes for t in o.trials for turn in t.turns
-                  for c in turn.checks)
+    skipped = sum(c.skipped for o in outcomes for t in o.trials for c in t.checks)
     return SuiteOutcome(outcomes, trials, skipped)

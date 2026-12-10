@@ -1,0 +1,65 @@
+# Reusable workflow: run an agent-evals suite and keep the reports.
+#
+# Copy into .github/workflows/ of the project that owns the agent, then call it:
+#
+#   jobs:
+#     evals:
+#       uses: ./.github/workflows/agent-evals.yml
+#       with:
+#         scenarios: evals/scenarios
+#         agent: my_adapter:make_agent
+#         trials: 5
+#         min-pass-rate: 0.9
+#       secrets: inherit        # only if the agent or the judge needs an API key
+#
+# The run step's exit status is the gate: 1 below --min-pass-rate, 2 for a bad
+# scenario file or agent, 3 for a harness error. Reports upload either way.
+name: agent-evals
+
+on:
+  workflow_call:
+    inputs:
+      scenarios: {type: string, required: true, description: "scenario file or folder"}
+      agent: {type: string, required: true, description: "factory as package.module:function"}
+      trials: {type: number, default: 1}
+      min-pass-rate: {type: number, default: 1.0}
+      python-version: {type: string, default: "3.12"}
+      install: {type: string, default: "pip install -e .", description: "installs the agent"}
+      harness:
+        type: string
+        default: agent-evals
+        description: "pip requirement for the harness, e.g. a git+https URL or a local path"
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    env:   # inputs reach the shell as variables, never pasted into the script
+      SCENARIOS: ${{ inputs.scenarios }}
+      AGENT: ${{ inputs.agent }}
+      TRIALS: ${{ inputs.trials }}
+      MIN_PASS_RATE: ${{ inputs.min-pass-rate }}
+      INSTALL: ${{ inputs.install }}
+      HARNESS: ${{ inputs.harness }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+      - run: eval "$INSTALL"
+      - run: pip install "$HARNESS"
+      - name: Validate scenarios
+        run: agent-evals check "$SCENARIOS"
+      - name: Run suite
+        run: >
+          agent-evals run "$SCENARIOS" --agent "$AGENT"
+          --trials "$TRIALS" --min-pass-rate "$MIN_PASS_RATE"
+          --json agent-evals.json --md agent-evals.md --transcripts
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-evals-report
+          path: |
+            agent-evals.json
+            agent-evals.md
+          if-no-files-found: ignore
