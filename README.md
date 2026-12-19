@@ -1,5 +1,8 @@
 # agent-evals
 
+[![tests](https://github.com/ZekeRomero/agent-evals/actions/workflows/tests.yml/badge.svg)](https://github.com/ZekeRomero/agent-evals/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Scenario tests for AI agents. Script a conversation, say what the agent should
 and shouldn't do on each turn, and get a pass rate and an exit status you can
 use as a release gate ([what the exit statuses mean](#exit-status)).
@@ -7,6 +10,21 @@ use as a release gate ([what the exit statuses mean](#exit-status)).
 Unit tests can't tell you whether an agent books the wrong slot, invents a
 price, or fails to hand an angry caller to a person. Those are behaviours, and
 they change every time the prompt or the model changes. This runs them as tests.
+
+It is for teams shipping a chat or voice agent with tools (booking, ordering,
+support) who want a pass/fail gate in CI before a prompt or model change goes out.
+
+## Try it (no API key)
+
+```bash
+git clone https://github.com/ZekeRomero/agent-evals && cd agent-evals
+pip install -e .
+cd examples
+agent-evals run scenarios/pizza.yaml --agent demo_agent:make_agent
+```
+
+The demo agent has two planted bugs, so two of its four scenarios fail and the
+command exits with status 1:
 
 ```
 $ agent-evals run scenarios/pizza.yaml --agent demo_agent:make_agent
@@ -391,6 +409,8 @@ check. Add a `context` parameter to receive the earlier turns and tool calls.
 
 ## Install and run
 
+From a clone of this repository (it is not on PyPI):
+
 ```bash
 pip install -e .
 cd examples
@@ -444,7 +464,9 @@ pytest
 ```
 
 170 tests, no network and no API key needed. The judge is tested against a
-stand-in for the Anthropic client.
+stand-in for the Anthropic client. One test drives the real
+[ai-receptionist](https://github.com/ZekeRomero/ai-receptionist) and is skipped
+unless that package is installed (`pip install -e ../ai-receptionist`).
 
 ## Not built yet
 
