@@ -14,18 +14,6 @@ they change every time the prompt or the model changes. This runs them as tests.
 It is for teams shipping a chat or voice agent with tools (booking, ordering,
 support) who want a pass/fail gate in CI before a prompt or model change goes out.
 
-## Try it (no API key)
-
-```bash
-git clone https://github.com/ZekeRomero/agent-evals && cd agent-evals
-pip install -e .
-cd examples
-agent-evals run scenarios/pizza.yaml --agent demo_agent:make_agent
-```
-
-The demo agent has two planted bugs, so two of its four scenarios fail and the
-command exits with status 1:
-
 ```
 $ agent-evals run scenarios/pizza.yaml --agent demo_agent:make_agent
 
@@ -48,6 +36,18 @@ turn latency: p50 <1 ms, p95 <1 ms over 4 turn(s)
 
 Every failed check of the first failing run of a scenario is listed, with what
 the agent actually said or did.
+
+## Try it (no API key)
+
+```bash
+git clone https://github.com/ZekeRomero/agent-evals && cd agent-evals
+pip install -e .
+cd examples
+agent-evals run scenarios/pizza.yaml --agent demo_agent:make_agent
+```
+
+The demo agent has two planted bugs, so two of its four scenarios fail and the
+command exits with status 1, as in the output above.
 
 ## A scenario
 
