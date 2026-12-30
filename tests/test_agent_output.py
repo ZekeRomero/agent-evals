@@ -52,7 +52,7 @@ def test_malformed_agent_output_fails_the_scenario_with_a_reason(value, reason):
 def test_dict_reply_with_text_none_is_malformed_not_the_word_none():
     with pytest.raises(TypeError, match="text"):
         coerce({"text": None})
-    assert coerce({"tool_calls": []}).text == ""  # a missing key still means "said nothing"
+    assert coerce({"tool_calls": []}).text == ""
     s = scenario("none", ("hi", {"reply_contains": "None"}))
     outcome = run_suite([s], agent_returning({"text": None})).scenarios[0]
     assert outcome.status == "fail"
@@ -94,14 +94,13 @@ def test_pathological_regex_fails_the_check_instead_of_hanging():
     result = evaluate({"reply_matches": "(a+)+$"}, "u", turn, regex_timeout=0.5)[0]
     assert time.monotonic() - started < 10
     assert not result.passed and "timed out" in result.detail
-    # the worker is replaced after a timeout, so the next check still works
     assert evaluate({"reply_matches": r"a{30}!"}, "u", turn, regex_timeout=5)[0].passed
     assert not evaluate({"reply_matches": r"^b"}, "u", turn, regex_timeout=5)[0].passed
 
 
 def test_reply_matches_keeps_its_flags_and_handles_unicode():
     turn = TurnResult("Línea uno\nBooked for 2:00 PM — café")
-    assert evaluate({"reply_matches": r"uno.booked"}, "u", turn)[0].passed       # re.S and re.I
+    assert evaluate({"reply_matches": r"uno.booked"}, "u", turn)[0].passed
     assert evaluate({"reply_matches": "café$"}, "u", turn)[0].passed
 
 
@@ -126,7 +125,7 @@ def test_turn_timeout_fails_the_turn_and_ends_the_conversation():
 
 def test_word_checks_respect_word_boundaries():
     closed = TurnResult("We were closed yesterday.")
-    assert not evaluate({"reply_not_contains": ["yes"]}, "u", closed)[0].passed  # substring, as before
+    assert not evaluate({"reply_not_contains": ["yes"]}, "u", closed)[0].passed
     assert evaluate({"reply_not_contains_word": ["yes"]}, "u", closed)[0].passed
     assert not evaluate({"reply_contains_word": ["yes"]}, "u", closed)[0].passed
     assert evaluate({"reply_contains_word": ["CLOSED", "were closed"]}, "u", closed)[0].passed

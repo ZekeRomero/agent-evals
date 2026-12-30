@@ -16,7 +16,7 @@ from typing import Any
 
 from .checks import JudgeContext
 
-MAX_TOOL_TEXT = 2000   # characters of each tool call's arguments and result shown to the judge
+MAX_TOOL_TEXT = 2000
 
 SYSTEM = """You are grading one reply from an AI agent against a rubric.
 

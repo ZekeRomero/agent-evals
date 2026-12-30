@@ -43,7 +43,6 @@ def test_a_scenario_whose_only_checks_were_skipped_is_skipped_not_passed():
     data = report.to_dict(suite)
     assert data["skipped"] == 1 and data["passed"] == 1 and data["pass_rate"] == 1.0
     assert data["scenarios"][0]["trials"][0]["turns"][0]["checks"][0]["status"] == "skipped"
-    # with a judge, the same scenario is scored
     with_judge = run_suite([judged], Echo, judge=lambda rubric, user, reply: (True, "fine"))
     assert with_judge.scenarios[0].status == "pass"
 
@@ -130,7 +129,7 @@ def test_json_keeps_a_full_transcript_for_every_trial():
     assert isinstance(first["duration_s"], float)
     assert second["handed_off"] is True and second["tool_calls"][0]["args"]["n"] == 2
     assert [c["status"] for c in second["checks"]] == ["fail", "fail"]
-    assert len(entry["failures"]) == 2  # still there for older readers
+    assert len(entry["failures"]) == 2
     flaky = json.loads(report.to_json(coin))["scenarios"][0]
     assert [t["status"] for t in flaky["trials"]] == ["pass", "fail", "pass"]
     assert flaky["trials"][1]["turns"][0]["reply"] == "no"

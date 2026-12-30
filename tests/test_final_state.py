@@ -34,8 +34,6 @@ def run(final_state, agent=Booker):
     return run_suite([scenario(final_state)], agent).scenarios[0]
 
 
-# --- dotted paths ---------------------------------------------------------------------
-
 def test_lookup_walks_mappings_and_list_indexes():
     data = {"a": {"b": [{"c": 1}, {"c": 2}]}}
     assert lookup(data, "a.b.1.c") == (True, 2)
@@ -43,8 +41,6 @@ def test_lookup_walks_mappings_and_list_indexes():
     assert lookup(data, "a.x") == (False, None)
     assert lookup(data, "a.b.c") == (False, None)
 
-
-# --- each check kind ------------------------------------------------------------------
 
 def test_equals_on_a_dotted_path():
     assert run([{"path": "appointments.0.time", "equals": "14:00"}]).status == "pass"
@@ -89,8 +85,6 @@ def test_missing_path_fails_equals_with_a_clear_reason():
     out = run([{"path": "appointments.3.name", "equals": "x"}])
     assert "appointments.3.name is not in the state" in out.first_failures()[0][2].detail
 
-
-# --- agents without state, or with bad state --------------------------------------------
 
 class Stateless:
     def send(self, text):
@@ -143,8 +137,6 @@ def test_state_is_not_read_when_the_conversation_died():
     assert [c.name for _, _, c in out.first_failures()] == ["agent responds without crashing"]
 
 
-# --- validation -----------------------------------------------------------------------
-
 @pytest.mark.parametrize("block, message", [
     ("nope", "final_state must be a list of checks"),
     ([{"equals": 1}], "final_state check 1 needs a 'path'"),
@@ -173,8 +165,6 @@ def test_scenarios_without_final_state_are_unchanged():
     assert plain.final_state == ()
 
 
-# --- reporting ------------------------------------------------------------------------
-
 def test_json_carries_final_state_and_its_checks():
     suite = run_suite([scenario([{"path": "appointments", "count": 1}])], Booker)
     trial = report.to_dict(suite)["scenarios"][0]["trials"][0]
@@ -187,8 +177,6 @@ def test_text_report_names_a_failed_final_state_check():
     suite = run_suite([scenario([{"path": "appointments", "count": 2}])], Booker)
     assert "final state: appointments has 2 item(s)" in report.to_text(suite)
 
-
-# --- the bundled receptionist example ---------------------------------------------------
 
 def test_receptionist_end_state_scenarios_pass():
     pytest.importorskip("receptionist")

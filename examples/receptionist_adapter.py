@@ -19,7 +19,7 @@ from agent_evals import ToolRecord, TurnResult
 
 CONFIG = os.environ.get("RECEPTIONIST_CONFIG",
                         str(Path(__file__).parent / "receptionist_business.yaml"))
-NOW = datetime(2026, 12, 8, 9, 30)  # a fixed Tuesday, so dates in scenarios stay valid
+NOW = datetime(2026, 12, 8, 9, 30)
 
 
 class ReceptionistSession:

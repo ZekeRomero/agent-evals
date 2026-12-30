@@ -172,7 +172,6 @@ def test_a_file_named_explicitly_must_be_a_scenario_file(tmp_path, capsys):
     (only_other / "business.yaml").write_text("name: Shop\n")
     with pytest.raises(ScenarioError, match="no scenario files"):
         load_scenarios(only_other)
-    # a scenario file with a broken scenario in a folder is still an error, not a skip
     (only_other / "s.yaml").write_text("- id: a\n  turns: [{user: hi}]\n- id: b\n")
     with pytest.raises(ScenarioError, match="b: needs at least one turn"):
         load_scenarios(only_other)

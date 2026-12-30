@@ -45,17 +45,15 @@ class Scenario:
     description: str = ""
     tags: tuple[str, ...] = ()
     source: str = ""
-    final_state: tuple[StateCheck, ...] = ()   # checked against agent.state() at the end
+    final_state: tuple[StateCheck, ...] = ()
 
 
 @dataclass(frozen=True)
 class Loaded:
     """What `load` found: the scenarios, and the YAML files in a folder that held none."""
     scenarios: list[Scenario]
-    skipped_files: list[tuple[str, str]] = field(default_factory=list)  # (path, why)
+    skipped_files: list[tuple[str, str]] = field(default_factory=list)
 
-
-# --- reading YAML without losing what the author typed ------------------------------------
 
 class _Converted:
     """A scalar that YAML turned into something other than text, with the original text."""
@@ -142,7 +140,7 @@ def _text(value: Any, what: str) -> str:
                             f'quote it: "{source}"{where}')
     if isinstance(plain, (int, float)):
         if source is None or str(plain) == source:
-            return str(plain)  # written the way it reads back, so nothing was changed
+            return str(plain)
         raise ScenarioError(f"{what}: YAML reads an unquoted {source} as the number {plain}; "
                             f'quote it: "{source}"{where}')
     raise ScenarioError(f"{what} must be text, got {_describe(plain)}")
@@ -343,7 +341,7 @@ def lint(scenarios: list[Scenario]) -> list[str]:
     warnings = []
     for scenario in scenarios:
         if scenario.final_state:
-            continue  # the outcome is checked, so turns without expectations are deliberate
+            continue
         for number, turn in enumerate(scenario.turns, 1):
             if not any(v is not False and v != [] and v != {} for v in turn.expect.values()):
                 warnings.append(f"{scenario.id}: turn {number} has no expectations, so nothing "
@@ -385,7 +383,7 @@ def load(path: str | Path) -> Loaded:
     skipped: list[tuple[str, str]] = []
     for file in files:
         try:
-            data = yaml.load(file.read_text(encoding="utf-8"), Loader=_Loader)  # a SafeLoader
+            data = yaml.load(file.read_text(encoding="utf-8"), Loader=_Loader)
         except yaml.YAMLError as exc:
             raise ScenarioError(f"{file}: not valid YAML: {exc}") from None
         except (OSError, UnicodeDecodeError) as exc:
@@ -399,7 +397,7 @@ def load(path: str | Path) -> Loaded:
             continue
         if items is None:
             if isinstance(data, list) and data:
-                items = data  # a list, but of what? let each entry say what it lacks
+                items = data
             else:
                 why = "it is empty; " if data is None or data == [] else ""
                 raise ScenarioError(f"{file}: {why}{NOT_A_SCENARIO_FILE}")

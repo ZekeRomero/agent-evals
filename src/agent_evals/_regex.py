@@ -13,11 +13,9 @@ import subprocess
 import sys
 import threading
 
-DEFAULT_TIMEOUT = 2.0   # seconds allowed for one pattern against one reply
-_START_TIMEOUT = 30.0   # seconds allowed for the helper process to come up
+DEFAULT_TIMEOUT = 2.0
+_START_TIMEOUT = 30.0
 
-# The helper: one JSON job per line in, one JSON answer per line out. JSON output is
-# ASCII-only by default, so the pipe's encoding never matters.
 _WORKER = r"""
 import json, re, sys
 sys.stdout.write("ready\n"); sys.stdout.flush()
@@ -60,7 +58,7 @@ class _Worker:
                     answers.put(line)
             except (OSError, ValueError):
                 pass
-            answers.put(None)  # the process has gone
+            answers.put(None)
 
         threading.Thread(target=pump, daemon=True).start()
         self._process, self._answers = process, answers

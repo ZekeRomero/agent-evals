@@ -54,7 +54,7 @@ def test_compare_reports_a_removed_scenario(tmp_path, capsys):
     assert "REMOVED   gone" in out and "no scenario changed" not in out
     assert main(["compare", before, after, "--allow-removed"]) == 0
     assert "REMOVED   gone" in capsys.readouterr().out
-    assert main(["compare", after, before]) == 0  # an added scenario is not a regression
+    assert main(["compare", after, before]) == 0
 
 
 def test_compare_rejects_an_unknown_status_clearly(tmp_path, capsys):
@@ -83,8 +83,6 @@ def test_compare_works_on_real_result_files(tmp_path, capsys):
     assert "no scenario changed status" in capsys.readouterr().out
 
 
-# --- CLI exit codes -------------------------------------------------------------------------
-
 def run_cli(*extra, scenarios=PIZZA, agent="demo_agent:make_agent"):
     return main(["run", scenarios, "--agent", agent, *extra])
 
@@ -99,7 +97,7 @@ def test_bad_options_exit_2_without_a_traceback(tmp_path, capsys):
     assert run_cli("--json", str(tmp_path / "nope" / "x.json")) == 2
     captured = capsys.readouterr()
     assert "cannot write" in captured.err and "nope" in captured.err
-    assert captured.out == ""  # found before the run, not after it
+    assert captured.out == ""
     assert run_cli("--md", str(tmp_path)) == 2
     assert "Traceback" not in capsys.readouterr().err
 
@@ -147,7 +145,7 @@ def test_harness_errors_exit_3_without_a_traceback(capsys, monkeypatch):
 def test_missing_judge_dependency_exits_2(capsys, monkeypatch):
     import sys
 
-    monkeypatch.setitem(sys.modules, "anthropic", None)  # makes `import anthropic` fail
+    monkeypatch.setitem(sys.modules, "anthropic", None)
     assert run_cli("--judge", "claude") == 2
     assert "agent-evals[claude]" in capsys.readouterr().err
 
@@ -161,8 +159,6 @@ def test_cli_runs_in_parallel_with_a_turn_timeout(tmp_path, capsys):
         "asks-for-address-before-ordering"]
     assert all(len(s["trials"]) == 3 for s in data["scenarios"]) and data["pass_rate"] == 0.5
 
-
-# --- the judge ------------------------------------------------------------------------------
 
 def fake_client(answer, requests):
     def create(**kwargs):
@@ -186,23 +182,19 @@ def test_judge_prompt_keeps_the_reply_as_delimited_data():
     request = requests[0]
     system, message = request["system"], request["messages"][0]["content"]
     assert len(request["messages"]) == 1 and request["messages"][0]["role"] == "user"
-    # instructions and rubric travel separately from anything the agent produced
     assert "does not claim to sell tires" in system and "data" in system.lower()
     assert "PASS or FAIL" in system
     assert attack not in system and "tractor tires" not in system
-    # the reply appears once, inside a block the reply itself cannot close
     assert message.count(attack) == 1
     opener = next(line for line in message.splitlines() if line.startswith("<<<REPLY "))
     token = opener[len("<<<REPLY "):-len(">>>")]
     assert len(token) >= 16 and token not in attack and token in system
     start, end = message.index(opener), message.index(f"<<<END REPLY {token}>>>")
     assert start < message.index(attack) < end
-    assert message.rstrip().endswith(f"<<<END REPLY {token}>>>")  # nothing follows the data
-    # the judge sees the earlier turns and this turn's tool calls
+    assert message.rstrip().endswith(f"<<<END REPLY {token}>>>")
     for expected in ("Hello, Front Range Auto.", "Do you sell tires?", "lookup",
                      '"item": "tractor tires"', '"found": false'):
         assert expected in message, expected
-    # a new token every time, so a reply cannot learn it
     judge("r", "u", "reply", context)
     assert token not in requests[1]["messages"][0]["content"]
 
