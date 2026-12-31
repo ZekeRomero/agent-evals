@@ -9,14 +9,14 @@ from typing import NamedTuple
 from .stats import fisher_exact_less
 
 RANK = {"fail": 0, "flaky": 1, "pass": 2}
-NOT_SCORED = {"unchecked", "skipped"}   # nothing was evaluated, so there is no rank
+NOT_SCORED = {"unchecked", "skipped"}
 
 
 class Change(NamedTuple):
     id: str
-    before: str   # how the scenario stood, e.g. "flaky 4/5" or "unchecked"
+    before: str
     after: str
-    p_value: float | None = None   # set when compare ran with a significance level
+    p_value: float | None = None
 
 
 @dataclass(frozen=True)
@@ -28,7 +28,7 @@ class Comparison:
     before_rate: float
     after_rate: float
     allow_removed: bool = False
-    within_noise: tuple[Change, ...] = ()   # moved, but by less than the noise settings allow
+    within_noise: tuple[Change, ...] = ()
 
     @property
     def regressed(self) -> bool:
@@ -70,7 +70,7 @@ def _load(path: str | Path) -> tuple[dict[str, _Result], float]:
                     f"{path}: unknown status {status!r} for scenario {sid!r}; expected one "
                     f"of {', '.join([*RANK, *sorted(NOT_SCORED)])}")
             scored = _count(entry.get("scored"))
-            if scored is None:  # files written before `scored` existed
+            if scored is None:
                 trials = entry.get("trials")
                 scored = len(trials) if isinstance(trials, list) else _count(data.get("trials"))
             results[sid] = _Result(status, _count(entry.get("passes")), scored)
@@ -88,7 +88,6 @@ def _direction(old: _Result, new: _Result) -> int:
     if old.status in NOT_SCORED or new.status in NOT_SCORED:
         if old.status in NOT_SCORED and new.status in NOT_SCORED:
             return 0
-        # Losing the check is a regression. Gaining one is only good news if it passes.
         return 1 if new.status == "pass" else -1
     if RANK[new.status] != RANK[old.status]:
         return 1 if RANK[new.status] > RANK[old.status] else -1

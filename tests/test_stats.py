@@ -11,9 +11,6 @@ from agent_evals.scenario import parse_scenario
 from agent_evals.stats import fisher_exact_less, wilson_interval
 
 
-# --- Wilson score interval --------------------------------------------------------------
-# Reference values: the standard Wilson score interval at z = 1.959964 (95%).
-
 @pytest.mark.parametrize("passes, n, low, high", [
     (0, 10, 0.0, 0.27753),
     (10, 10, 0.72247, 1.0),
@@ -43,12 +40,10 @@ def test_wilson_interval_rejects_impossible_counts():
         wilson_interval(0, 0)
 
 
-# --- Fisher's exact test (one-sided: is "after" worse than "before"?) --------------------
-
 @pytest.mark.parametrize("before, after, p", [
-    ((5, 5), (1, 5), 0.0238095),    # 5/5 -> 1/5: 6/252
-    ((4, 5), (3, 5), 0.5),          # 4/5 -> 3/5: 126/252
-    ((3, 4), (1, 4), 0.2428571),    # the "lady tasting tea" table, one-sided
+    ((5, 5), (1, 5), 0.0238095),
+    ((4, 5), (3, 5), 0.5),
+    ((3, 4), (1, 4), 0.2428571),
     ((5, 5), (5, 5), 1.0),
     ((0, 5), (0, 5), 1.0),
     ((10, 10), (0, 10), 1 / 184756),
@@ -60,8 +55,6 @@ def test_fisher_exact_matches_known_values(before, after, p):
 def test_fisher_exact_is_large_when_after_is_better():
     assert fisher_exact_less(1, 5, 5, 5) == pytest.approx(1.0)
 
-
-# --- reports carry the intervals ---------------------------------------------------------
 
 class Coin:
     """Passes on every other agent it builds."""
@@ -97,8 +90,6 @@ def test_single_trial_text_report_is_unchanged():
     assert "CI" not in report.to_text(suite)
     assert report.to_dict(suite)["scenarios"][0]["pass_rate_ci"] == [pytest.approx(0.2065, abs=1e-3), 1.0]
 
-
-# --- noise-aware compare -----------------------------------------------------------------
 
 def results(tmp_path, name, scenarios):
     path = tmp_path / name

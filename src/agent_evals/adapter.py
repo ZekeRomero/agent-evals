@@ -133,7 +133,7 @@ def load_agent(spec: str) -> AgentFactory:
         module = importlib.import_module(module_name)
     except ImportError as exc:
         raise ValueError(f"could not import {module_name!r}: {exc}") from None
-    except (Exception, SystemExit) as exc:  # a syntax error, or code that fails as it loads
+    except (Exception, SystemExit) as exc:
         raise ValueError(
             f"could not import {module_name!r}: {type(exc).__name__}: {exc}") from None
     factory = getattr(module, attr, None)

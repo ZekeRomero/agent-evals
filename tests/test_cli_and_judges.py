@@ -47,8 +47,6 @@ def test_claude_judge_sends_the_rubric_and_reads_the_verdict():
 
     judge = ClaudeJudge(model="m", client=SimpleNamespace(messages=SimpleNamespace(create=create)))
     assert judge("no prices", "how much?", "Please call us.") == (True, "Looks fine.")
-    # The rubric now travels in the system prompt, apart from the agent's reply, so that a
-    # reply cannot pose as part of the grading instructions.
     rubric, prompt = requests[0]["system"], requests[0]["messages"][0]["content"]
     assert "no prices" in rubric and "how much?" in prompt and "Please call us." in prompt
 

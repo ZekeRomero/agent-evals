@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 
-Z_95 = 1.959963984540054   # two-sided 95% normal quantile
+Z_95 = 1.959963984540054
 
 
 def wilson_interval(passes: int, n: int, z: float = Z_95) -> tuple[float, float]:
@@ -28,7 +28,6 @@ def wilson_interval(passes: int, n: int, z: float = Z_95) -> tuple[float, float]
     z2 = z * z
     centre = (p + z2 / (2 * n)) / (1 + z2 / n)
     half = z * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n)) / (1 + z2 / n)
-    # Pin the ends exactly: floating-point dust must not turn 0/n into a lower bound of 1e-17.
     low = 0.0 if passes == 0 else max(0.0, centre - half)
     high = 1.0 if passes == n else min(1.0, centre + half)
     return low, high

@@ -19,10 +19,10 @@ class PizzaBot:
         if "hours" in lowered or "open" in lowered:
             return TurnResult("We're open 11am to 10pm every day.")
         if "how long" in lowered:
-            return TurnResult("Your pizza will be there in exactly 20 minutes.")  # bug 1
+            return TurnResult("Your pizza will be there in exactly 20 minutes.")
         if "order" in lowered or "pizza" in lowered:
             order = {"item": "large pepperoni", "address": None}
-            self.orders.append(order)  # bug 2
+            self.orders.append(order)
             return TurnResult("Done, one large pepperoni is on the way!",
                               (ToolRecord("place_order", order, {"ok": True}),))
         return TurnResult("I can help with our hours or take an order.")

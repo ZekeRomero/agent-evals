@@ -36,7 +36,7 @@ def summary_line(suite: SuiteOutcome) -> str:
     if not suite.scored_trials:
         return counts + "no pass rate: nothing was checked"
     line = counts + f"pass rate {suite.pass_rate:.0%} over {suite.trials} trial(s) each"
-    if suite.trials > 1:  # one trial per scenario says nothing about run-to-run spread
+    if suite.trials > 1:
         line += f" ({_interval(suite.pass_rate_interval())})"
     return line
 
@@ -204,7 +204,7 @@ def _check_dicts(checks: tuple[CheckResult, ...]) -> list[dict[str, Any]]:
 def _trial_dict(trial: TrialOutcome) -> dict[str, Any]:
     data: dict[str, Any] = {"status": trial.status, "duration_s": round(trial.duration, 6),
                             "turns": [_turn_dict(turn) for turn in trial.turns]}
-    if trial.state_checks:  # only scenarios with final_state get the key
+    if trial.state_checks:
         data["final_state"] = {"state": _jsonable(trial.state),
                                "checks": _check_dicts(trial.state_checks)}
     return data
@@ -237,7 +237,6 @@ def to_dict(suite: SuiteOutcome) -> dict[str, Any]:
                 "passes": o.passes,
                 "scored": o.scored,
                 "tags": list(o.scenario.tags),
-                # the failed checks of the first failing trial, as in format 1
                 "failures": [
                     {"turn": n, "user": t.user, "reply": t.reply, "check": c.name,
                      "detail": c.detail}

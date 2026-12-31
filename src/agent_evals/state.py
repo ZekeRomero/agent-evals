@@ -21,9 +21,9 @@ KINDS = ("equals", "count", "contains", "absent")
 class StateCheck:
     """One assertion from a scenario's `final_state:` block."""
     path: str
-    kind: str                         # one of KINDS
-    value: Any                        # what to compare with; for absent, True or a mapping
-    where: Mapping[str, Any] | None = None   # count only: count the list items that match
+    kind: str
+    value: Any
+    where: Mapping[str, Any] | None = None
 
     @property
     def name(self) -> str:
@@ -100,5 +100,5 @@ def _evaluate(check: StateCheck, state: Any) -> CheckResult:
     if check.kind == "count":
         hits = [item for item in actual if not check.where or _matches(check.where, item)]
         return _result(check, len(hits) == check.value, f"found {len(hits)}")
-    hits = [item for item in actual if _matches(check.value, item)]   # absent: {mapping}
+    hits = [item for item in actual if _matches(check.value, item)]
     return _result(check, not hits, f"found {_show(hits)}")

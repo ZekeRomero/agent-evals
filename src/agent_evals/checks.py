@@ -9,9 +9,6 @@ from typing import Any, Callable
 from . import _regex
 from .adapter import ToolRecord, TurnResult
 
-# A judge takes (rubric, user message, agent reply) and returns (verdict, reason), where
-# the verdict is True/False or the string "PASS"/"FAIL". A judge that also accepts a
-# `context` argument is given a JudgeContext with the rest of the conversation.
 Judge = Callable[..., Any]
 
 DEFAULT_REGEX_TIMEOUT = _regex.DEFAULT_TIMEOUT
@@ -20,8 +17,8 @@ DEFAULT_REGEX_TIMEOUT = _regex.DEFAULT_TIMEOUT
 @dataclass(frozen=True)
 class JudgeContext:
     """What a judge can see besides the rubric, the caller's line and the reply."""
-    history: tuple[tuple[str, str], ...] = ()   # earlier (caller, agent) turns, oldest first
-    tool_calls: tuple[ToolRecord, ...] = ()     # the tool calls made on the turn being judged
+    history: tuple[tuple[str, str], ...] = ()
+    tool_calls: tuple[ToolRecord, ...] = ()
     handed_off: bool = False
 
 
@@ -106,7 +103,7 @@ def _judge_check(rubric: str, user: str, turn: TurnResult, judge: Judge | None,
             returned = judge(rubric, user, turn.text, context=context)
         else:
             returned = judge(rubric, user, turn.text)
-    except Exception as exc:  # a broken judge must not pass silently
+    except Exception as exc:
         return CheckResult(name, False, f"judge raised {type(exc).__name__}: {exc}")
     return CheckResult(name, *_verdict(returned))
 

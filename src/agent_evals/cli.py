@@ -138,7 +138,7 @@ def _run(args: argparse.Namespace) -> int:
         scenarios = _load(args.scenarios)
     except ScenarioError as exc:
         return _error("Scenario error", exc)
-    sys.path.insert(0, os.getcwd())  # so --agent can name a module in the current folder
+    sys.path.insert(0, os.getcwd())
     try:
         factory = load_agent(args.agent)
     except ValueError as exc:
@@ -153,7 +153,7 @@ def _run(args: argparse.Namespace) -> int:
         except ImportError:
             return _error("Judge error", "--judge claude needs the anthropic package: "
                                          "pip install 'agent-evals[claude]'")
-        except Exception as exc:  # most often a missing ANTHROPIC_API_KEY
+        except Exception as exc:
             return _error("Judge error", f"could not set up the Claude judge: {exc}")
 
     suite = run_suite(scenarios, factory, trials=args.trials, judge=judge, tags=args.tag,
@@ -186,7 +186,7 @@ def _check(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)  # argparse exits with status 2 on bad arguments
+    args = _build_parser().parse_args(argv)
     try:
         if args.command == "compare":
             return _compare(args)

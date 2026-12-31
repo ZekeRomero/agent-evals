@@ -15,7 +15,7 @@ from .scenario import Scenario
 from .state import evaluate_state
 from .stats import wilson_interval
 
-SCORED = ("pass", "fail")   # trial statuses that count towards the pass rate
+SCORED = ("pass", "fail")
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class TurnOutcome:
     checks: tuple[CheckResult, ...]
     tool_calls: tuple[ToolRecord, ...] = ()
     handed_off: bool = False
-    duration: float | None = None   # seconds the agent took to answer; None if it never ran
+    duration: float | None = None
 
     @property
     def passed(self) -> bool:
@@ -36,8 +36,8 @@ class TurnOutcome:
 @dataclass(frozen=True)
 class TrialOutcome:
     turns: tuple[TurnOutcome, ...]
-    state_checks: tuple[CheckResult, ...] = ()   # from the scenario's final_state block
-    state: dict[str, Any] | None = None          # what agent.state() returned, if it was read
+    state_checks: tuple[CheckResult, ...] = ()
+    state: dict[str, Any] | None = None
 
     @property
     def checks(self) -> list[CheckResult]:
@@ -110,7 +110,6 @@ class ScenarioOutcome:
         trial = found[1]
         failures = [(n, turn, check) for n, turn in enumerate(trial.turns, 1)
                     for check in turn.checks if not check.passed]
-        # End-state checks are read after the last turn, so that is the turn they report on.
         return failures + [(len(trial.turns), trial.turns[-1], check)
                            for check in trial.state_checks if not check.passed]
 
@@ -183,7 +182,7 @@ def _call(function: Callable[[], Any], timeout: float | None) -> Any:
     def target() -> None:
         try:
             box["value"] = function()
-        except BaseException as exc:  # handed back to the caller, which decides
+        except BaseException as exc:
             box["error"] = exc
 
     thread = threading.Thread(target=target, daemon=True, name="agent-evals-turn")
@@ -238,12 +237,12 @@ def run_trial(scenario: Scenario, factory: AgentFactory, judge: Judge | None = N
             late = CheckResult("agent responds in time", False,
                                f"timed out after {turn_timeout:g}s (--turn-timeout)")
             turns.append(TurnOutcome(turn.user, "", (), (late,), duration=turn_timeout))
-            break  # the agent may still be busy with this turn; stop talking to it
+            break
         except (Exception, SystemExit) as exc:
             crash = CheckResult("agent responds without crashing", False, _reason(exc))
             turns.append(TurnOutcome(turn.user, "", (), (crash,),
                                      duration=time.perf_counter() - started))
-            break  # the conversation is dead; later turns would be noise
+            break
         duration = time.perf_counter() - started
         try:
             result: TurnResult = coerce(raw)
@@ -254,13 +253,13 @@ def run_trial(scenario: Scenario, factory: AgentFactory, judge: Judge | None = N
         try:
             checks = evaluate(turn.expect, turn.user, result, judge, history=tuple(history),
                               regex_timeout=regex_timeout)
-        except Exception as exc:  # no reply, however odd, may take the whole run down
+        except Exception as exc:
             checks = [CheckResult("checks can be evaluated", False, _reason(exc))]
         turns.append(TurnOutcome(turn.user, result.text,
                                  tuple(c.name for c in result.tool_calls), tuple(checks),
                                  result.tool_calls, result.handed_off, duration))
         history.append((turn.user, result.text))
-    else:  # every turn ran; only such a conversation has an end state worth checking
+    else:
         if scenario.final_state:
             return TrialOutcome(tuple(turns), *_final_state(scenario, agent, turn_timeout))
     return TrialOutcome(tuple(turns))
@@ -294,7 +293,7 @@ def run_suite(scenarios: list[Scenario], factory: AgentFactory, trials: int = 1,
     else:
         with ThreadPoolExecutor(max_workers=min(workers, len(jobs)),
                                 thread_name_prefix="agent-evals") as pool:
-            results = list(pool.map(one, jobs))  # map keeps the order of `jobs`
+            results = list(pool.map(one, jobs))
     outcomes = tuple(
         ScenarioOutcome(s, tuple(results[i * trials:(i + 1) * trials]))
         for i, s in enumerate(scenarios)
